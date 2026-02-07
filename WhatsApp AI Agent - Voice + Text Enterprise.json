@@ -1,0 +1,117 @@
+{
+  "name": "WhatsApp AI Agent - Voice + Text Enterprise",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp",
+        "responseMode": "onReceived"
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "position": [-900, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "const msg=$json.entry?.[0]?.changes?.[0]?.value?.messages?.[0];\nif(!msg) return [];\nif(msg.type==='audio') return [{json:{from:msg.from,type:'voice',audio:msg.audio.id}}];\nreturn [{json:{from:msg.from,type:'text',text:msg.text?.body || ''}}];"
+      },
+      "name": "Detect Message Type",
+      "type": "n8n-nodes-base.function",
+      "position": [-650, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.type}}",
+              "operation": "equal",
+              "value2": "voice"
+            }
+          ]
+        }
+      },
+      "name": "Is Voice?",
+      "type": "n8n-nodes-base.if",
+      "position": [-400, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://api.deepgram.com/v1/listen",
+        "method": "POST",
+        "sendBody": true,
+        "headerParametersJson": "={\"Authorization\":\"Token YOUR_DEEPGRAM_KEY\"}"
+      },
+      "name": "Speech To Text",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [-150, 150]
+    },
+    {
+      "parameters": {
+        "functionCode": "return [{json:{from:$node['Detect Message Type'].json.from,text:$json.results?.channels?.[0]?.alternatives?.[0]?.transcript || ''}}];"
+      },
+      "name": "Extract Transcript",
+      "type": "n8n-nodes-base.function",
+      "position": [100, 150]
+    },
+    {
+      "parameters": {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=YOUR_GEMINI_API_KEY",
+        "method": "POST",
+        "jsonParameters": true,
+        "sendBody": true,
+        "bodyParametersJson": "={\"contents\":[{\"parts\":[{\"text\":\"{{$json.text}}\"}]}]}"
+      },
+      "name": "Gemini AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [350, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "const reply=$json.candidates?.[0]?.content?.parts?.[0]?.text || 'Sorry, I did not understand.';\nreturn [{json:{from:$node['Detect Message Type'].json.from,reply}}];"
+      },
+      "name": "Format Reply",
+      "type": "n8n-nodes-base.function",
+      "position": [600, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://graph.facebook.com/v19.0/YOUR_PHONE_ID/messages",
+        "method": "POST",
+        "jsonParameters": true,
+        "sendBody": true,
+        "bodyParametersJson": "={\"messaging_product\":\"whatsapp\",\"to\":\"{{$json.from}}\",\"type\":\"text\",\"text\":{\"body\":\"{{$json.reply}}\"}}",
+        "headerParametersJson": "={\"Authorization\":\"Bearer YOUR_WA_TOKEN\",\"Content-Type\":\"application/json\"}"
+      },
+      "name": "Send WhatsApp Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{"node":"Detect Message Type","type":"main","index":0}]]
+    },
+    "Detect Message Type": {
+      "main": [[{"node":"Is Voice?","type":"main","index":0}]]
+    },
+    "Is Voice?": {
+      "main": [
+        [{"node":"Speech To Text","type":"main","index":0}],
+        [{"node":"Gemini AI","type":"main","index":0}]
+      ]
+    },
+    "Speech To Text": {
+      "main": [[{"node":"Extract Transcript","type":"main","index":0}]]
+    },
+    "Extract Transcript": {
+      "main": [[{"node":"Gemini AI","type":"main","index":0}]]
+    },
+    "Gemini AI": {
+      "main": [[{"node":"Format Reply","type":"main","index":0}]]
+    },
+    "Format Reply": {
+      "main": [[{"node":"Send WhatsApp Reply","type":"main","index":0}]]
+    }
+  }
+}
